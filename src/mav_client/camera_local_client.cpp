@@ -232,14 +232,14 @@ static std::string kCameraModule = []() {
 void RGBCaptureCallback(mav_camera::MAVFrame *frame, void *context) {
     if (context != NULL) {
         CameraLocalClient *client = (CameraLocalClient *)context;
-        client->capture_callback(frame, NULL);
+        client->capture_callback(frame, nullptr, nullptr);
     }
 }
 
 void IRCaptureCallback(ir_camera::IRFrame *frame, void *context) {
     if (context != NULL) {
         CameraLocalClient *client = (CameraLocalClient *)context;
-        client->capture_callback(NULL, frame);
+        client->capture_callback(nullptr, frame, nullptr);
     }
 }
 
@@ -752,6 +752,9 @@ mavsdk::CameraServer::Result CameraLocalClient::set_setting(mavsdk::Camera::Sett
         set_success = set_camera_sensor_mode(setting.option.option_id);
     } else if (setting.setting_id == kCameraDisplayModeName) {
         set_success = set_camera_display_mode(setting.option.option_id);
+        if (!set_success) {
+            return mavsdk::CameraServer::Result::Error;
+        }
     } else if (setting.setting_id == kPhotoResolution) {
         set_success = set_photo_resolution(setting.option.option_id);
         need_refresh_render_mode = true;
@@ -865,8 +868,14 @@ bool CameraLocalClient::init() {
 }
 
 void CameraLocalClient::capture_callback(mav_camera::MAVFrame *rgb_frame,
-                                         ir_camera::IRFrame *ir_frame) {
-    if (_render_bridge == nullptr) {
+                                         ir_camera::IRFrame *ir_frame,
+                                         const camera360::Frame360 *frame_360) {
+    std::lock_guard<std::mutex> preview_lock(_preview_mutex);
+    if (!_render_bridge) {
+        return;
+    }
+    // Ignore in-flight frames from the previous source after a mode switch.
+    if ((frame_360 != nullptr) != (_preview_type == PreivewStreamType::Stream360Only)) {
         return;
     }
     if (_preview_type == PreivewStreamType::RGBStreamOnly && rgb_frame != nullptr) {
@@ -876,6 +885,13 @@ void CameraLocalClient::capture_callback(mav_camera::MAVFrame *rgb_frame,
     } else if (_preview_type == PreivewStreamType::InfraredStreamOnly && ir_frame != nullptr) {
         _render_bridge->draw_ir_frame_in_full_screen(
             ir_frame->vaddr, ir_frame->width, ir_frame->height, ir_frame->width, ir_frame->height);
+    } else if (_preview_type == PreivewStreamType::Stream360Only && frame_360 != nullptr) {
+        if (!_render_bridge->draw_360_frame_in_full_screen(frame_360->data, frame_360->width,
+                                                           frame_360->height, frame_360->stride,
+                                                           frame_360->height)) {
+            base::LogError() << "Failed to display 360 camera frame";
+        }
+        return;
     } else if (_preview_type == PreivewStreamType::SideBySide) {
         if (rgb_frame != NULL) {
             _render_bridge->draw_rgb_frame_in_left((uint8_t *)rgb_frame->vaddr, rgb_frame->width,
@@ -954,8 +970,14 @@ void CameraLocalClient::tracking_callback(const TrackingFrame &frame) {
 
 void CameraLocalClient::deinit() {
     set_ai_function("0");
+    free_mav_camera();
     free_ir_camera();
-    free_render_bridge();
+    {
+        std::lock_guard<std::mutex> mode_lock(_display_mode_mutex);
+        _preview_360.stop();
+        std::lock_guard<std::mutex> lock(_preview_mutex);
+        free_render_bridge();
+    }
     free_storage_manager();
 }
 
@@ -993,6 +1015,8 @@ bool CameraLocalClient::init_mav_camera() {
     mav_camera::Result result = _mav_camera->prepare();
     if (result != mav_camera::Result::Success) {
         base::LogDebug() << "cannot find qcom camera";
+        delete _mav_camera;
+        _mav_camera = nullptr;
         dlclose(_mav_camera_handle);
         _mav_camera_handle = NULL;
         return false;
@@ -1241,21 +1265,50 @@ bool CameraLocalClient::set_camera_sensor_mode(std::string sensor_mode) {
 }
 
 std::string CameraLocalClient::init_camera_display_mode() {
-    auto store_display_mode = _camera_param.get_value(kCameraDisplayModeName);
-    if (store_display_mode.empty()) {
-        // default display mode is RGB
-        _preview_type = mavcam::PreivewStreamType::RGBStreamOnly;
-        std::string string_type = std::to_string(static_cast<int>(_preview_type));
-        _camera_param.set_value(kCameraDisplayModeName, string_type);
-        return string_type;
-    } else {
-        set_camera_display_mode(store_display_mode);
-        return store_display_mode;
+    const auto stored = _camera_param.get_value(kCameraDisplayModeName);
+    if (!stored.empty() && set_camera_display_mode(stored)) {
+        return stored;
     }
+    // Keep the saved preference if the 360 camera is temporarily unavailable.
+    if (stored.empty()) {
+        _camera_param.set_value(kCameraDisplayModeName, "0");
+    }
+    set_camera_display_mode("0");
+    return "0";
 }
 
 bool CameraLocalClient::set_camera_display_mode(std::string mode) {
-    _preview_type = static_cast<PreivewStreamType>(std::stoi(mode));
+    int value = 0;
+    const auto end = mode.data() + mode.size();
+    const auto result = std::from_chars(mode.data(), end, value);
+    if (result.ec != std::errc{} || result.ptr != end) {
+        return false;
+    }
+    const auto next = static_cast<PreivewStreamType>(value);
+    std::lock_guard<std::mutex> mode_lock(_display_mode_mutex);
+    PreivewStreamType previous;
+    {
+        std::lock_guard<std::mutex> lock(_preview_mutex);
+        if (!_render_bridge) {
+            return false;
+        }
+        previous = _preview_type;
+        _preview_type = next;
+    }
+
+    // start_capture may deliver a frame inline and stop_capture waits for callbacks.
+    // Neither operation can hold the lock used by capture_callback.
+    if (next == PreivewStreamType::Stream360Only) {
+        if (!_preview_360.start([this](const camera360::Frame360 &frame) noexcept {
+                capture_callback(nullptr, nullptr, &frame);
+            })) {
+            std::lock_guard<std::mutex> lock(_preview_mutex);
+            _preview_type = previous;
+            return false;
+        }
+    } else {
+        _preview_360.stop();
+    }
     return true;
 }
 

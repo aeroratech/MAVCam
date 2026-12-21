@@ -193,6 +193,7 @@ int main(int argc, const char *argv[]) {
     }
 
     client.start_runloop();
+    client.deinit();
 
     base::LogDebug() << "Quit mav client";
     return 0;

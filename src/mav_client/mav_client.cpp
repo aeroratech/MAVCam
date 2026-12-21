@@ -88,6 +88,11 @@ bool MavClient::start_runloop() {
     return true;
 }
 
+void MavClient::deinit() {
+    delete _camera_client;
+    _camera_client = nullptr;
+}
+
 void MavClient::stop_runloop() {
     _running.store(false, std::memory_order_release);
 }

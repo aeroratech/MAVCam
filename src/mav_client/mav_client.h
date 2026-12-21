@@ -22,6 +22,7 @@ public:
               std::string &ftp_root_path, bool compatible_qgc, const std::string &rtsp_ip);
     bool start_runloop();
     void stop_runloop();
+    void deinit();
 private:
     void subscribe_camera_operation(mavsdk::CameraServer &camera_server,
                                     mavsdk::ParamServer &param_server);
@@ -32,7 +33,7 @@ private:
     std::atomic<bool> _running;
     std::string _connection_url;
     int32_t _rpc_port;
-    CameraClient *_camera_client;
+    CameraClient *_camera_client{nullptr};
     std::string _ftp_root_path;
     bool _work_as_autopilot;
 };

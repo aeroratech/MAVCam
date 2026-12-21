@@ -11,6 +11,8 @@ namespace mavcam {
 enum class PreivewStreamType {
     RGBStreamOnly,       ///< only show RGB stream.
     InfraredStreamOnly,  ///< only show Infrared stream.
+    Stream360Only,       ///< only show 360 steram.
+    USBOnly,
     SideBySide,
     PIP,  ///< picture in picture
     Superimpose,

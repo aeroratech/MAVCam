@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "cam_360_preview.h"
 #include "camera_client.h"
 #include "camera_param/camera_param.h"
 #include "ir_camera.h"
@@ -58,7 +59,8 @@ public:
     /**
      * @brief capture callback implement for display
      */
-    void capture_callback(mav_camera::MAVFrame *rgb_frame, ir_camera::IRFrame *ir_frame);
+    void capture_callback(mav_camera::MAVFrame *rgb_frame, ir_camera::IRFrame *ir_frame,
+                          const camera360::Frame360 *frame_360);
     void tracking_callback(const TrackingFrame &frame);
 private:
     /**
@@ -282,7 +284,10 @@ private:
     std::atomic<bool> _is_formatting{false};
     std::atomic<bool> _is_reseting{false};
     std::mutex _action_mutex{};  // camera action mutex
-    PreivewStreamType _preview_type;
+    std::mutex _display_mode_mutex;
+    std::mutex _preview_mutex;
+    PreivewStreamType _preview_type{PreivewStreamType::RGBStreamOnly};
+    Cam360Preview _preview_360;
     SensorMode _sensor_mode;
 private:
     void *_storage_manager_handle{NULL};
