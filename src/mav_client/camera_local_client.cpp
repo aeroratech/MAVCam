@@ -947,46 +947,48 @@ void CameraLocalClient::capture_callback(mav_camera::MAVFrame *rgb_frame,
                                                        usb_frame->height, usb_frame->stride,
                                                        usb_frame->slice_height);
     } else if (_preview_type == PreivewStreamType::SideBySide) {
-        if (rgb_frame != NULL) {
-            _render_bridge->draw_rgb_frame_in_left((uint8_t *)rgb_frame->vaddr, rgb_frame->width,
-                                                   rgb_frame->height, rgb_frame->stride,
-                                                   rgb_frame->slice);
+        if (rgb_frame != nullptr) {
+            _render_bridge->draw_nv12_frame_in_left(static_cast<const uint8_t *>(rgb_frame->vaddr),
+                                                    rgb_frame->width, rgb_frame->height,
+                                                    rgb_frame->stride, rgb_frame->slice);
         }
-        if (ir_frame != NULL) {
-            _render_bridge->draw_ir_frame_in_right(ir_frame->vaddr, ir_frame->width,
-                                                   ir_frame->height, ir_frame->width,
-                                                   ir_frame->height);
+        if (ir_frame != nullptr) {
+            _render_bridge->draw_nv12_frame_in_right(ir_frame->vaddr, ir_frame->width,
+                                                     ir_frame->height, ir_frame->width,
+                                                     ir_frame->height);
         }
     } else if (_preview_type == PreivewStreamType::PIP) {
-        if (rgb_frame != NULL) {
-            _render_bridge->draw_rgb_frame_in_PIP((uint8_t *)rgb_frame->vaddr, rgb_frame->width,
-                                                  rgb_frame->height, rgb_frame->stride,
-                                                  rgb_frame->slice);
+        if (rgb_frame != nullptr) {
+            _render_bridge->draw_primary_frame_in_PIP(
+                static_cast<const uint8_t *>(rgb_frame->vaddr), rgb_frame->width, rgb_frame->height,
+                rgb_frame->stride, rgb_frame->slice);
         }
-        if (ir_frame != NULL) {
-            _render_bridge->draw_ir_frame_in_PIP(ir_frame->vaddr, ir_frame->width, ir_frame->height,
-                                                 ir_frame->width, ir_frame->height);
+        if (ir_frame != nullptr) {
+            _render_bridge->draw_secondary_frame_in_PIP(ir_frame->vaddr, ir_frame->width,
+                                                        ir_frame->height, ir_frame->width,
+                                                        ir_frame->height);
         }
     } else if (_preview_type == PreivewStreamType::Superimpose) {
-        if (rgb_frame != NULL) {
-            _render_bridge->draw_rgb_frame_in_superimpose(
-                (uint8_t *)rgb_frame->vaddr, rgb_frame->width, rgb_frame->height, rgb_frame->stride,
-                rgb_frame->slice, _render_mode);
+        if (rgb_frame != nullptr) {
+            _render_bridge->draw_primary_frame_in_superimpose(
+                static_cast<const uint8_t *>(rgb_frame->vaddr), rgb_frame->width, rgb_frame->height,
+                rgb_frame->stride, rgb_frame->slice, _render_mode);
         }
-        if (ir_frame != NULL) {
-            _render_bridge->draw_ir_frame_in_superimpose(ir_frame->vaddr, ir_frame->width,
-                                                         ir_frame->height, ir_frame->width,
-                                                         ir_frame->height);
+        if (ir_frame != nullptr) {
+            _render_bridge->draw_secondary_frame_in_superimpose(ir_frame->vaddr, ir_frame->width,
+                                                                ir_frame->height, ir_frame->width,
+                                                                ir_frame->height);
         }
     } else if (_preview_type == PreivewStreamType::Mix) {
-        if (rgb_frame != NULL) {
-            _render_bridge->draw_rgb_frame_in_mix((uint8_t *)rgb_frame->vaddr, rgb_frame->width,
-                                                  rgb_frame->height, rgb_frame->stride,
-                                                  rgb_frame->slice, _render_mode);
+        if (rgb_frame != nullptr) {
+            _render_bridge->draw_primary_frame_in_mix(
+                static_cast<const uint8_t *>(rgb_frame->vaddr), rgb_frame->width, rgb_frame->height,
+                rgb_frame->stride, rgb_frame->slice, _render_mode);
         }
-        if (ir_frame != NULL) {
-            _render_bridge->draw_ir_frame_in_mix(ir_frame->vaddr, ir_frame->width, ir_frame->height,
-                                                 ir_frame->width, ir_frame->height);
+        if (ir_frame != nullptr) {
+            _render_bridge->draw_secondary_frame_in_mix(ir_frame->vaddr, ir_frame->width,
+                                                        ir_frame->height, ir_frame->width,
+                                                        ir_frame->height);
         }
     }
 }
