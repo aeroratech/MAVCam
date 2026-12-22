@@ -901,23 +901,22 @@ void CameraLocalClient::capture_callback(mav_camera::MAVFrame *rgb_frame,
         return;
     }
     if (_preview_type == PreivewStreamType::RGBStreamOnly && rgb_frame != nullptr) {
-        _render_bridge->draw_rgb_frame_in_full_screen((uint8_t *)rgb_frame->vaddr, rgb_frame->width,
-                                                      rgb_frame->height, rgb_frame->stride,
-                                                      rgb_frame->slice);
+        _render_bridge->draw_nv12_frame_in_full_screen(
+            static_cast<const uint8_t *>(rgb_frame->vaddr), rgb_frame->width, rgb_frame->height,
+            rgb_frame->stride, rgb_frame->slice);
     } else if (_preview_type == PreivewStreamType::InfraredStreamOnly && ir_frame != nullptr) {
-        _render_bridge->draw_ir_frame_in_full_screen(
+        _render_bridge->draw_nv12_frame_in_full_screen(
             ir_frame->vaddr, ir_frame->width, ir_frame->height, ir_frame->width, ir_frame->height);
     } else if (_preview_type == PreivewStreamType::Stream360Only && frame_360 != nullptr) {
-        if (!_render_bridge->draw_360_frame_in_full_screen(frame_360->data, frame_360->width,
+        if (!_render_bridge->draw_nv12_frame_in_full_screen(frame_360->data, frame_360->width,
                                                            frame_360->height, frame_360->stride,
                                                            frame_360->height)) {
             base::LogError() << "Failed to display 360 camera frame";
         }
         return;
     } else if (_preview_type == PreivewStreamType::USBOnly && usb_frame != nullptr) {
-        // The fullscreen RGB entry point reads NV12 synchronously.
-        if (!_render_bridge->draw_rgb_frame_in_full_screen(
-                const_cast<uint8_t *>(usb_frame->data), usb_frame->width, usb_frame->height,
+        if (!_render_bridge->draw_nv12_frame_in_full_screen(
+                usb_frame->data, usb_frame->width, usb_frame->height,
                 usb_frame->stride, usb_frame->slice_height)) {
             base::LogError() << "Failed to display USB camera frame";
         }
