@@ -834,7 +834,8 @@ bool CameraLocalClient::init() {
         return false;
     }
     if (!init_mav_camera()) {
-        return false;
+        base::LogWarn() << "QCOM camera unavailable, continuing without RGB";
+        free_mav_camera();
     }
     if (!init_storage_manager()) {
         return false;
@@ -843,16 +844,28 @@ bool CameraLocalClient::init() {
     // init mav camera settings
     _settings[kCameraSensorModeName] = init_camera_sensor_mode();
     _settings[kCameraDisplayModeName] = init_camera_display_mode();
-    _settings[kWhitebalanceModeName] = init_whitebalance_mode();
-    _settings[kExposureMode] = init_exposure_mode();
-    _settings[kEVName] = init_exposure_value();
-    _settings[kISOName] = init_iso();
-    _settings[kShutterSpeedName] = init_shutter_speed();
-    _settings[kVideoFormat] = init_video_format();
-    _settings[kMeteringModeName] = init_metering_mode();
-    _settings[kSharpnessName] = init_sharpness();
+    if (_mav_camera) {
+        _settings[kWhitebalanceModeName] = init_whitebalance_mode();
+        _settings[kExposureMode] = init_exposure_mode();
+        _settings[kEVName] = init_exposure_value();
+        _settings[kISOName] = init_iso();
+        _settings[kShutterSpeedName] = init_shutter_speed();
+        _settings[kMeteringModeName] = init_metering_mode();
+        _settings[kSharpnessName] = init_sharpness();
 
-    init_render_mode();
+        init_render_mode();
+    } else {
+        // Report saved settings without querying or configuring an absent RGB sensor.
+        for (const auto &key : {kCameraModeName, kPhotoResolution, kPhotoQuality, kPhotoFormat,
+                                kVideoResolution, kWhitebalanceModeName, kExposureMode, kEVName,
+                                kISOName, kShutterSpeedName, kMeteringModeName, kSharpnessName}) {
+            const auto value = _camera_param.get_value(key);
+            if (!value.empty()) {
+                _settings.emplace(key, value);
+            }
+        }
+    }
+    _settings[kVideoFormat] = init_video_format();
 
     // always disable ae lock on init
     _settings[kAELockName] = "0";
@@ -1033,10 +1046,6 @@ bool CameraLocalClient::init_mav_camera() {
     mav_camera::Result result = _mav_camera->prepare();
     if (result != mav_camera::Result::Success) {
         base::LogDebug() << "cannot find qcom camera";
-        delete _mav_camera;
-        _mav_camera = nullptr;
-        dlclose(_mav_camera_handle);
-        _mav_camera_handle = NULL;
         return false;
     }
 
