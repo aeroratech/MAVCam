@@ -13,8 +13,8 @@ enum class PreivewStreamType {
     InfraredStreamOnly,  ///< only show Infrared stream.
     Stream360Only,       ///< only show 360 steram.
     USBOnly,
-    SideBySide,
-    PIP,  ///< picture in picture
+    C360IRPIP,  ///< 360 with IR picture in picture
+    C360IRSBS,  ///< 360 with IR side by side
     Superimpose,
     Mix,
 };
