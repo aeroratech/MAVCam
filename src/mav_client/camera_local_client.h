@@ -288,7 +288,7 @@ private:
     std::mutex _action_mutex{};  // camera action mutex
     std::mutex _display_mode_mutex;
     std::mutex _preview_mutex;
-    PreivewStreamType _preview_type{PreivewStreamType::RGBStreamOnly};
+    PreviewMode _preview_type{PreviewMode::RGB_ONLY};
     Cam360Preview _preview_360;
     USBCamPreview _usb_preview;
     SensorMode _sensor_mode;

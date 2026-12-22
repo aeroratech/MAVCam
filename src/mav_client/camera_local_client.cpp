@@ -212,13 +212,23 @@ constexpr int kTrackingControlSourceWidth = 1920;
 constexpr int kTrackingPhotoControlSourceHeight = 1440;
 constexpr int kTrackingVideoControlSourceHeight = 1080;
 
-bool uses_360_preview(PreivewStreamType mode) {
-    return mode == PreivewStreamType::Stream360Only || mode == PreivewStreamType::C360IRPIP ||
-           mode == PreivewStreamType::C360IRSBS || mode == PreivewStreamType::C360USBPIP;
+std::optional<PreviewMode> parse_preview_mode(const std::string &mode) {
+    const auto value = parse_int32(mode);
+    if (!value || *value < static_cast<int>(PreviewMode::RGB_ONLY) ||
+        *value > static_cast<int>(PreviewMode::RGB_IR_MIX)) {
+        return std::nullopt;
+    }
+    return static_cast<PreviewMode>(*value);
 }
 
-bool uses_usb_preview(PreivewStreamType mode) {
-    return mode == PreivewStreamType::USBOnly || mode == PreivewStreamType::C360USBPIP;
+bool uses_360_preview(PreviewMode mode) {
+    return mode == PreviewMode::C360_ONLY || mode == PreviewMode::C360_IR_PIP ||
+           mode == PreviewMode::C360_IR_SBS || mode == PreviewMode::C360_USB_PIP;
+}
+
+bool uses_usb_preview(PreviewMode mode) {
+    return mode == PreviewMode::USB_ONLY || mode == PreviewMode::C360_USB_PIP ||
+           mode == PreviewMode::IR_USB_SBS || mode == PreviewMode::RGB_USB_SBS;
 }
 }  // namespace
 
@@ -757,14 +767,11 @@ mavsdk::CameraServer::Result CameraLocalClient::retrieve_current_settings(
 
 mavsdk::CameraServer::Result CameraLocalClient::set_setting(mavsdk::Camera::Setting setting) {
     if (_mav_camera == nullptr) {
-        const auto value = setting.setting_id == kCameraDisplayModeName
-                             ? parse_int32(setting.option.option_id)
-                             : std::nullopt;
-        if (!value) {
-            return mavsdk::CameraServer::Result::NoSystem;
-        }
-        const auto mode = static_cast<PreivewStreamType>(*value);
-        if (!uses_360_preview(mode) && !uses_usb_preview(mode)) {
+        const auto mode = setting.setting_id == kCameraDisplayModeName
+                              ? parse_preview_mode(setting.option.option_id)
+                              : std::nullopt;
+        if (!mode || *mode == PreviewMode::RGB_USB_SBS ||
+            (!uses_360_preview(*mode) && !uses_usb_preview(*mode))) {
             return mavsdk::CameraServer::Result::NoSystem;
         }
     }
@@ -920,7 +927,7 @@ void CameraLocalClient::capture_callback(mav_camera::MAVFrame *rgb_frame,
         return;
     }
     // Each source delivers frames independently. Only draw sources used by the active mode.
-    if (_preview_type == PreivewStreamType::RGBStreamOnly && rgb_frame != nullptr) {
+    if (_preview_type == PreviewMode::RGB_ONLY && rgb_frame != nullptr) {
         _render_bridge->draw_nv12_frame_in_full_screen(
             static_cast<const uint8_t *>(rgb_frame->vaddr), rgb_frame->width, rgb_frame->height,
             rgb_frame->stride, rgb_frame->slice);
@@ -949,18 +956,18 @@ void CameraLocalClient::capture_callback(mav_camera::MAVFrame *rgb_frame,
             }
             _render_bridge->draw_bounding_boxes(boxes);
         }
-    } else if (_preview_type == PreivewStreamType::InfraredStreamOnly && ir_frame != nullptr) {
+    } else if (_preview_type == PreviewMode::IR_ONLY && ir_frame != nullptr) {
         _render_bridge->draw_nv12_frame_in_full_screen(
             ir_frame->vaddr, ir_frame->width, ir_frame->height, ir_frame->width, ir_frame->height);
-    } else if (_preview_type == PreivewStreamType::Stream360Only && frame_360 != nullptr) {
+    } else if (_preview_type == PreviewMode::C360_ONLY && frame_360 != nullptr) {
         _render_bridge->draw_nv12_frame_in_full_screen(frame_360->data, frame_360->width,
                                                        frame_360->height, frame_360->stride,
                                                        frame_360->height);
-    } else if (_preview_type == PreivewStreamType::USBOnly && usb_frame != nullptr) {
+    } else if (_preview_type == PreviewMode::USB_ONLY && usb_frame != nullptr) {
         _render_bridge->draw_nv12_frame_in_full_screen(usb_frame->data, usb_frame->width,
                                                        usb_frame->height, usb_frame->stride,
                                                        usb_frame->slice_height);
-    } else if (_preview_type == PreivewStreamType::C360IRSBS) {
+    } else if (_preview_type == PreviewMode::C360_IR_SBS) {
         if (frame_360 != nullptr) {
             _render_bridge->draw_nv12_frame_in_left(frame_360->data, frame_360->width,
                                                     frame_360->height, frame_360->stride,
@@ -971,23 +978,38 @@ void CameraLocalClient::capture_callback(mav_camera::MAVFrame *rgb_frame,
                                                      ir_frame->height, ir_frame->width,
                                                      ir_frame->height);
         }
-    } else if (_preview_type == PreivewStreamType::C360IRPIP ||
-               _preview_type == PreivewStreamType::C360USBPIP) {
+    } else if (_preview_type == PreviewMode::C360_IR_PIP ||
+               _preview_type == PreviewMode::C360_USB_PIP) {
         if (frame_360 != nullptr) {
             _render_bridge->draw_primary_frame_in_PIP(frame_360->data, frame_360->width,
                                                       frame_360->height, frame_360->stride,
                                                       frame_360->height);
         }
-        if (_preview_type == PreivewStreamType::C360IRPIP && ir_frame != nullptr) {
+        if (_preview_type == PreviewMode::C360_IR_PIP && ir_frame != nullptr) {
             _render_bridge->draw_secondary_frame_in_PIP(ir_frame->vaddr, ir_frame->width,
                                                         ir_frame->height, ir_frame->width,
                                                         ir_frame->height);
-        } else if (_preview_type == PreivewStreamType::C360USBPIP && usb_frame != nullptr) {
+        } else if (_preview_type == PreviewMode::C360_USB_PIP && usb_frame != nullptr) {
             _render_bridge->draw_secondary_frame_in_PIP(
                 usb_frame->data, usb_frame->width, usb_frame->height, usb_frame->stride,
                 usb_frame->slice_height);
         }
-    } else if (_preview_type == PreivewStreamType::Superimpose) {
+    } else if (_preview_type == PreviewMode::IR_USB_SBS ||
+               _preview_type == PreviewMode::RGB_USB_SBS) {
+        if (_preview_type == PreviewMode::IR_USB_SBS && ir_frame != nullptr) {
+            _render_bridge->draw_nv12_frame_in_left(
+                ir_frame->vaddr, ir_frame->width, ir_frame->height, ir_frame->width, ir_frame->height);
+        } else if (_preview_type == PreviewMode::RGB_USB_SBS && rgb_frame != nullptr) {
+            _render_bridge->draw_nv12_frame_in_left(
+                static_cast<const uint8_t *>(rgb_frame->vaddr), rgb_frame->width, rgb_frame->height,
+                rgb_frame->stride, rgb_frame->slice);
+        }
+        if (usb_frame != nullptr) {
+            _render_bridge->draw_nv12_frame_in_right(
+                usb_frame->data, usb_frame->width, usb_frame->height, usb_frame->stride,
+                usb_frame->slice_height);
+        }
+    } else if (_preview_type == PreviewMode::RGB_IR_SUPERIMPOSE) {
         if (rgb_frame != nullptr) {
             _render_bridge->draw_primary_frame_in_superimpose(
                 static_cast<const uint8_t *>(rgb_frame->vaddr), rgb_frame->width, rgb_frame->height,
@@ -998,7 +1020,7 @@ void CameraLocalClient::capture_callback(mav_camera::MAVFrame *rgb_frame,
                                                                 ir_frame->height, ir_frame->width,
                                                                 ir_frame->height);
         }
-    } else if (_preview_type == PreivewStreamType::Mix) {
+    } else if (_preview_type == PreviewMode::RGB_IR_MIX) {
         if (rgb_frame != nullptr) {
             _render_bridge->draw_primary_frame_in_mix(
                 static_cast<const uint8_t *>(rgb_frame->vaddr), rgb_frame->width, rgb_frame->height,
@@ -1325,13 +1347,13 @@ std::string CameraLocalClient::init_camera_display_mode() {
 }
 
 bool CameraLocalClient::set_camera_display_mode(std::string mode) {
-    const auto value = parse_int32(mode);
-    if (!value) {
+    const auto parsed = parse_preview_mode(mode);
+    if (!parsed) {
         return false;
     }
-    const auto next = static_cast<PreivewStreamType>(*value);
+    const auto next = *parsed;
     std::lock_guard<std::mutex> mode_lock(_display_mode_mutex);
-    PreivewStreamType previous;
+    PreviewMode previous;
     {
         std::lock_guard<std::mutex> lock(_preview_mutex);
         if (!_render_bridge) {
@@ -2092,8 +2114,6 @@ void CameraLocalClient::init_render_mode() {
     _render_mode = RenderMode::Photo_Quarter;
     if (_settings[kCameraModeName] == "0" && _settings[kPhotoResolution] == "0") {
         _render_mode = RenderMode::Photo_Full;
-    } else if (_settings[kCameraModeName] == "0" && _settings[kPhotoResolution] == "0") {
-        _render_mode = RenderMode::Photo_Quarter;
     } else if (_settings[kCameraModeName] == "1" && _settings[kVideoResolution] == "0") {
         _render_mode = RenderMode::Video_4K60;
     } else if (_settings[kCameraModeName] == "1" && _settings[kVideoResolution] == "1") {
