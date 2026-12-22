@@ -243,6 +243,13 @@ void IRCaptureCallback(ir_camera::IRFrame *frame, void *context) {
     }
 }
 
+void USBCaptureCallback(const usb_camera::VideoFrame &frame, void *context) noexcept {
+    if (context) {
+        auto *client = static_cast<CameraLocalClient *>(context);
+        client->capture_callback(nullptr, nullptr, nullptr, &frame);
+    }
+}
+
 CameraLocalClient::CameraLocalClient(std::string rtsp_ip) : _rtsp_ip(std::move(rtsp_ip)) {
     _image_count = 0;
     _is_recording_video = false;
@@ -869,13 +876,15 @@ bool CameraLocalClient::init() {
 
 void CameraLocalClient::capture_callback(mav_camera::MAVFrame *rgb_frame,
                                          ir_camera::IRFrame *ir_frame,
-                                         const camera360::Frame360 *frame_360) {
+                                         const camera360::Frame360 *frame_360,
+                                         const usb_camera::VideoFrame *usb_frame) {
     std::lock_guard<std::mutex> preview_lock(_preview_mutex);
     if (!_render_bridge) {
         return;
     }
     // Ignore in-flight frames from the previous source after a mode switch.
-    if ((frame_360 != nullptr) != (_preview_type == PreivewStreamType::Stream360Only)) {
+    if ((frame_360 != nullptr) != (_preview_type == PreivewStreamType::Stream360Only) ||
+        (usb_frame != nullptr) != (_preview_type == PreivewStreamType::USBOnly)) {
         return;
     }
     if (_preview_type == PreivewStreamType::RGBStreamOnly && rgb_frame != nullptr) {
@@ -890,6 +899,14 @@ void CameraLocalClient::capture_callback(mav_camera::MAVFrame *rgb_frame,
                                                            frame_360->height, frame_360->stride,
                                                            frame_360->height)) {
             base::LogError() << "Failed to display 360 camera frame";
+        }
+        return;
+    } else if (_preview_type == PreivewStreamType::USBOnly && usb_frame != nullptr) {
+        // The fullscreen RGB entry point reads NV12 synchronously.
+        if (!_render_bridge->draw_rgb_frame_in_full_screen(
+                const_cast<uint8_t *>(usb_frame->data), usb_frame->width, usb_frame->height,
+                usb_frame->stride, usb_frame->slice_height)) {
+            base::LogError() << "Failed to display USB camera frame";
         }
         return;
     } else if (_preview_type == PreivewStreamType::SideBySide) {
@@ -975,6 +992,7 @@ void CameraLocalClient::deinit() {
     {
         std::lock_guard<std::mutex> mode_lock(_display_mode_mutex);
         _preview_360.stop();
+        _usb_preview.stop();
         std::lock_guard<std::mutex> lock(_preview_mutex);
         free_render_bridge();
     }
@@ -1298,16 +1316,24 @@ bool CameraLocalClient::set_camera_display_mode(std::string mode) {
 
     // start_capture may deliver a frame inline and stop_capture waits for callbacks.
     // Neither operation can hold the lock used by capture_callback.
+    bool started = true;
     if (next == PreivewStreamType::Stream360Only) {
-        if (!_preview_360.start([this](const camera360::Frame360 &frame) noexcept {
-                capture_callback(nullptr, nullptr, &frame);
-            })) {
-            std::lock_guard<std::mutex> lock(_preview_mutex);
-            _preview_type = previous;
-            return false;
-        }
-    } else {
+        started = _preview_360.start([this](const camera360::Frame360 &frame) noexcept {
+            capture_callback(nullptr, nullptr, &frame);
+        });
+    } else if (next == PreivewStreamType::USBOnly) {
+        started = _usb_preview.start(USBCaptureCallback, this);
+    }
+    if (!started) {
+        std::lock_guard<std::mutex> lock(_preview_mutex);
+        _preview_type = previous;
+        return false;
+    }
+    // Keep the previous source available until the new one starts successfully.
+    if (previous == PreivewStreamType::Stream360Only && next != previous) {
         _preview_360.stop();
+    } else if (previous == PreivewStreamType::USBOnly && next != previous) {
+        _usb_preview.stop();
     }
     return true;
 }

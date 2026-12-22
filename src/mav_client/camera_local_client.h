@@ -16,6 +16,7 @@
 #include "render_bridge.h"
 #include "storage_manager.h"
 #include "tracking_server.h"
+#include "usb_cam_preview.h"
 
 namespace mavcam {
 
@@ -60,7 +61,8 @@ public:
      * @brief capture callback implement for display
      */
     void capture_callback(mav_camera::MAVFrame *rgb_frame, ir_camera::IRFrame *ir_frame,
-                          const camera360::Frame360 *frame_360);
+                          const camera360::Frame360 *frame_360,
+                          const usb_camera::VideoFrame *usb_frame = nullptr);
     void tracking_callback(const TrackingFrame &frame);
 private:
     /**
@@ -288,6 +290,7 @@ private:
     std::mutex _preview_mutex;
     PreivewStreamType _preview_type{PreivewStreamType::RGBStreamOnly};
     Cam360Preview _preview_360;
+    USBCamPreview _usb_preview;
     SensorMode _sensor_mode;
 private:
     void *_storage_manager_handle{NULL};
