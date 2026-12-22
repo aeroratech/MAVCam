@@ -15,6 +15,7 @@ enum class PreivewStreamType {
     USBOnly,
     C360IRPIP,  ///< 360 with IR picture in picture
     C360IRSBS,  ///< 360 with IR side by side
+    C360USBPIP,  ///< 360 with USB picture in picture
     Superimpose,
     Mix,
 };
