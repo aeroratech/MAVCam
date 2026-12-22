@@ -5,8 +5,8 @@
 #include <unistd.h>
 
 #include <algorithm>
-#include <chrono>
 #include <charconv>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -55,8 +55,7 @@ std::string firmware_version_from_device() {
         return "0.0.0";
     }
 
-    const std::regex sdk_version_regex(
-        R"(^SDK_VERSION=v?([0-9]+)\.([0-9]+)(?:\.([0-9]+))?\r?)");
+    const std::regex sdk_version_regex(R"(^SDK_VERSION=v?([0-9]+)\.([0-9]+)(?:\.([0-9]+))?\r?)");
     std::string line;
     std::smatch match;
     while (std::getline(version_file, line)) {
@@ -81,7 +80,8 @@ std::string product_brand_from_device() {
     std::string line;
     while (std::getline(version_file, line)) {
         if (line.rfind(kProductBrandPrefix, 0) == 0) {
-            std::string product_brand = line.substr(std::char_traits<char>::length(kProductBrandPrefix));
+            std::string product_brand =
+                line.substr(std::char_traits<char>::length(kProductBrandPrefix));
             if (!product_brand.empty() && product_brand.back() == '\r') {
                 product_brand.pop_back();
             }
@@ -106,7 +106,8 @@ std::string product_name_from_device() {
     std::string line;
     while (std::getline(version_file, line)) {
         if (line.rfind(kProductNamePrefix, 0) == 0) {
-            std::string product_name = line.substr(std::char_traits<char>::length(kProductNamePrefix));
+            std::string product_name =
+                line.substr(std::char_traits<char>::length(kProductNamePrefix));
             if (!product_name.empty() && product_name.back() == '\r') {
                 product_name.pop_back();
             }
@@ -138,7 +139,8 @@ int32_t definition_file_version_from_device(const std::string &product_name) {
         if (std::regex_match(line, match, definition_version_regex)) {
             int32_t version = 0;
             const std::string &value = match[1].str();
-            const auto [ptr, error] = std::from_chars(value.data(), value.data() + value.size(), version);
+            const auto [ptr, error] =
+                std::from_chars(value.data(), value.data() + value.size(), version);
             if (error == std::errc{} && ptr == value.data() + value.size()) {
                 base::LogInfo() << "Definition file version: " << version;
                 return version;
@@ -153,8 +155,9 @@ int32_t definition_file_version_from_device(const std::string &product_name) {
 std::optional<int32_t> parse_int32(const std::string &value) {
     int32_t result = 0;
     const auto [ptr, error] = std::from_chars(value.data(), value.data() + value.size(), result);
-    return (error == std::errc{} && ptr == value.data() + value.size()) ? std::optional<int32_t>(result)
-                                                               : std::nullopt;
+    return (error == std::errc{} && ptr == value.data() + value.size())
+             ? std::optional<int32_t>(result)
+             : std::nullopt;
 }
 
 std::optional<std::string> read_device_property(const char *property) {
@@ -166,7 +169,8 @@ std::optional<std::string> read_device_property(const char *property) {
     }
     char buffer[128];
     std::string output;
-    while (fgets(buffer, sizeof(buffer), pipe) != nullptr) output += buffer;
+    while (fgets(buffer, sizeof(buffer), pipe) != nullptr)
+        output += buffer;
     if (pclose(pipe) != 0) return std::nullopt;
     return output;
 }
@@ -191,7 +195,8 @@ void read_preview_stream_from_device(int &width, int &height, float &frame_rate,
     }
     const auto property_bitrate = read_device_property("persist.video.preview.bitrate");
     if (property_bitrate.has_value()) {
-        const auto parsed_bitrate = parse_int32(std::regex_replace(*property_bitrate, std::regex("\\s"), ""));
+        const auto parsed_bitrate =
+            parse_int32(std::regex_replace(*property_bitrate, std::regex("\\s"), ""));
         if (parsed_bitrate && *parsed_bitrate > 0) bitrate = *parsed_bitrate;
     }
 }
@@ -593,7 +598,8 @@ mavsdk::CameraServer::Result CameraLocalClient::fill_information(
         information.horizontal_resolution_px = in_info.horizontal_resolution_px;
         information.vertical_resolution_px = in_info.vertical_resolution_px;
         information.lens_id = in_info.lens_id;
-        information.definition_file_version = definition_file_version_from_device(information.model_name);
+        information.definition_file_version =
+            definition_file_version_from_device(information.model_name);
         information.definition_file_uri = "mftp://definition/" + information.model_name + ".xml";
     } else {
         information.vendor_name = "Unknown";
@@ -904,23 +910,42 @@ void CameraLocalClient::capture_callback(mav_camera::MAVFrame *rgb_frame,
         _render_bridge->draw_nv12_frame_in_full_screen(
             static_cast<const uint8_t *>(rgb_frame->vaddr), rgb_frame->width, rgb_frame->height,
             rgb_frame->stride, rgb_frame->slice);
+        // only support ai in rgb mode
+        if (_settings[kAIFunction] != "0") {
+            TrackingFrame tracking_frame;
+            bool has_tracking_frame = false;
+            {
+                std::lock_guard<std::mutex> lock(_tracking_frame_mutex);
+                tracking_frame = _tracking_frame;
+                has_tracking_frame = _has_tracking_frame;
+            }
+
+            std::vector<BoundingBox> boxes;
+            if (has_tracking_frame) {
+                boxes.reserve(tracking_frame.objects.size());
+                for (const auto &object : tracking_frame.objects) {
+                    BoundingBox box;
+                    box.x = object.x;
+                    box.y = object.y;
+                    box.width = object.width;
+                    box.height = object.height;
+                    box.label = object.name;
+                    boxes.emplace_back(std::move(box));
+                }
+            }
+            _render_bridge->draw_bounding_boxes(boxes);
+        }
     } else if (_preview_type == PreivewStreamType::InfraredStreamOnly && ir_frame != nullptr) {
         _render_bridge->draw_nv12_frame_in_full_screen(
             ir_frame->vaddr, ir_frame->width, ir_frame->height, ir_frame->width, ir_frame->height);
     } else if (_preview_type == PreivewStreamType::Stream360Only && frame_360 != nullptr) {
-        if (!_render_bridge->draw_nv12_frame_in_full_screen(frame_360->data, frame_360->width,
-                                                           frame_360->height, frame_360->stride,
-                                                           frame_360->height)) {
-            base::LogError() << "Failed to display 360 camera frame";
-        }
-        return;
+        _render_bridge->draw_nv12_frame_in_full_screen(frame_360->data, frame_360->width,
+                                                       frame_360->height, frame_360->stride,
+                                                       frame_360->height);
     } else if (_preview_type == PreivewStreamType::USBOnly && usb_frame != nullptr) {
-        if (!_render_bridge->draw_nv12_frame_in_full_screen(
-                usb_frame->data, usb_frame->width, usb_frame->height,
-                usb_frame->stride, usb_frame->slice_height)) {
-            base::LogError() << "Failed to display USB camera frame";
-        }
-        return;
+        _render_bridge->draw_nv12_frame_in_full_screen(usb_frame->data, usb_frame->width,
+                                                       usb_frame->height, usb_frame->stride,
+                                                       usb_frame->slice_height);
     } else if (_preview_type == PreivewStreamType::SideBySide) {
         if (rgb_frame != NULL) {
             _render_bridge->draw_rgb_frame_in_left((uint8_t *)rgb_frame->vaddr, rgb_frame->width,
@@ -963,31 +988,6 @@ void CameraLocalClient::capture_callback(mav_camera::MAVFrame *rgb_frame,
             _render_bridge->draw_ir_frame_in_mix(ir_frame->vaddr, ir_frame->width, ir_frame->height,
                                                  ir_frame->width, ir_frame->height);
         }
-    }
-
-    if (_settings[kAIFunction] != "0") {
-        TrackingFrame tracking_frame;
-        bool has_tracking_frame = false;
-        {
-            std::lock_guard<std::mutex> lock(_tracking_frame_mutex);
-            tracking_frame = _tracking_frame;
-            has_tracking_frame = _has_tracking_frame;
-        }
-
-        std::vector<BoundingBox> boxes;
-        if (has_tracking_frame) {
-            boxes.reserve(tracking_frame.objects.size());
-            for (const auto &object : tracking_frame.objects) {
-                BoundingBox box;
-                box.x = object.x;
-                box.y = object.y;
-                box.width = object.width;
-                box.height = object.height;
-                box.label = object.name;
-                boxes.emplace_back(std::move(box));
-            }
-        }
-        _render_bridge->draw_bounding_boxes(boxes);
     }
 }
 
@@ -1814,9 +1814,8 @@ bool CameraLocalClient::set_ir_FFC(std::string /*ignore*/) {
 bool CameraLocalClient::enable_tracking_point(float point_x, float point_y) {
     float clamped_x = std::max(0.0f, std::min(point_x, 1.0f));
     float clamped_y = std::max(0.0f, std::min(point_y, 1.0f));
-    int source_height = (_settings[kCameraModeName] == "0")
-                            ? kTrackingPhotoControlSourceHeight
-                            : kTrackingVideoControlSourceHeight;
+    int source_height = (_settings[kCameraModeName] == "0") ? kTrackingPhotoControlSourceHeight
+                                                            : kTrackingVideoControlSourceHeight;
 
     uint16_t x = static_cast<uint16_t>(clamped_x * kTrackingControlSourceWidth);
     uint16_t y = static_cast<uint16_t>(clamped_y * source_height);
