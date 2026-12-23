@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <mavlinkcamera>
-    <definition version="21">
+    <definition version="22">
         <model>D64TR</model>
         <vendor>AERORA</vendor>
     </definition>
@@ -61,8 +61,9 @@
                 <option name="360 with Sensor PIP" value="6" />
                 <option name="IR with Sensor SBS" value = "7" />
                 <option name="RGB with Sensor SBS" value = "8" />
-                <option name="RGB with IR Superimpose" value="9" />
-                <option name="RGB with IR Mix" value="10" />
+                <option name="Quad View" value="9" />
+                <option name="RGB with IR Superimpose" value="10" />
+                <option name="RGB with IR Mix" value="11" />
             </options>
         </parameter>
         <parameter name="CAM_PHOTO_RES" type="int32" default="1">

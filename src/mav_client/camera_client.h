@@ -9,19 +9,20 @@
 namespace mavcam {
 
 // Values match CAM_DIS_MODE in D64TR.xml and are stored in the camera settings.
-// SBS lists left then right. Other composite modes list primary then secondary.
+// SBS lists left then right. PIP, Superimpose and Mix list primary then secondary.
 enum class PreviewMode {
-    RGB_ONLY = 0,            ///< Fullscreen RGB.
-    IR_ONLY = 1,             ///< Fullscreen infrared.
-    C360_ONLY = 2,           ///< Fullscreen 360 camera.
-    USB_ONLY = 3,            ///< Fullscreen USB camera.
-    C360_IR_PIP = 4,         ///< 360 main image with an infrared inset.
-    C360_IR_SBS = 5,         ///< 360 on the left, infrared on the right.
-    C360_USB_PIP = 6,        ///< 360 main image with a USB inset.
-    IR_USB_SBS = 7,          ///< Infrared on the left, USB on the right.
-    RGB_USB_SBS = 8,         ///< RGB on the left, USB on the right.
-    RGB_IR_SUPERIMPOSE = 9,  ///< RGB with a centered infrared overlay.
-    RGB_IR_MIX = 10,         ///< RGB blended with a translucent infrared overlay.
+    RGB_ONLY = 0,      ///< Fullscreen RGB.
+    IR_ONLY = 1,       ///< Fullscreen infrared.
+    C360_ONLY = 2,     ///< Fullscreen 360 camera.
+    USB_ONLY = 3,      ///< Fullscreen USB camera.
+    C360_IR_PIP = 4,   ///< 360 main image with an infrared inset.
+    C360_IR_SBS = 5,   ///< 360 on the left, infrared on the right.
+    C360_USB_PIP = 6,  ///< 360 main image with a USB inset.
+    IR_USB_SBS = 7,    ///< Infrared on the left, USB on the right.
+    RGB_USB_SBS = 8,   ///< RGB on the left, USB on the right.
+    QUAD_VIEW = 9,     ///< RGB and infrared above 360 and USB, from left to right.
+    RGB_IR_SUPERIMPOSE = 10,  ///< RGB with a centered infrared overlay.
+    RGB_IR_MIX = 11,          ///< RGB blended with a translucent infrared overlay.
 };
 
 enum class SensorMode {

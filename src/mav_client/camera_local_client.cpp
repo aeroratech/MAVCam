@@ -223,12 +223,14 @@ std::optional<PreviewMode> parse_preview_mode(const std::string &mode) {
 
 bool uses_360_preview(PreviewMode mode) {
     return mode == PreviewMode::C360_ONLY || mode == PreviewMode::C360_IR_PIP ||
-           mode == PreviewMode::C360_IR_SBS || mode == PreviewMode::C360_USB_PIP;
+           mode == PreviewMode::C360_IR_SBS || mode == PreviewMode::C360_USB_PIP ||
+           mode == PreviewMode::QUAD_VIEW;
 }
 
 bool uses_usb_preview(PreviewMode mode) {
     return mode == PreviewMode::USB_ONLY || mode == PreviewMode::C360_USB_PIP ||
-           mode == PreviewMode::IR_USB_SBS || mode == PreviewMode::RGB_USB_SBS;
+           mode == PreviewMode::IR_USB_SBS || mode == PreviewMode::RGB_USB_SBS ||
+           mode == PreviewMode::QUAD_VIEW;
 }
 }  // namespace
 
@@ -770,7 +772,7 @@ mavsdk::CameraServer::Result CameraLocalClient::set_setting(mavsdk::Camera::Sett
         const auto mode = setting.setting_id == kCameraDisplayModeName
                               ? parse_preview_mode(setting.option.option_id)
                               : std::nullopt;
-        if (!mode || *mode == PreviewMode::RGB_USB_SBS ||
+        if (!mode || *mode == PreviewMode::RGB_USB_SBS || *mode == PreviewMode::QUAD_VIEW ||
             (!uses_360_preview(*mode) && !uses_usb_preview(*mode))) {
             return mavsdk::CameraServer::Result::NoSystem;
         }
@@ -1008,6 +1010,27 @@ void CameraLocalClient::capture_callback(mav_camera::MAVFrame *rgb_frame,
             _render_bridge->draw_nv12_frame_in_right(
                 usb_frame->data, usb_frame->width, usb_frame->height, usb_frame->stride,
                 usb_frame->slice_height);
+        }
+    } else if (_preview_type == PreviewMode::QUAD_VIEW) {
+        if (rgb_frame != nullptr) {
+            _render_bridge->draw_nv12_frame_in_quad_view(
+                static_cast<const uint8_t *>(rgb_frame->vaddr), rgb_frame->width, rgb_frame->height,
+                rgb_frame->stride, rgb_frame->slice, QuadPosition::TOP_LEFT);
+        }
+        if (ir_frame != nullptr) {
+            _render_bridge->draw_nv12_frame_in_quad_view(
+                ir_frame->vaddr, ir_frame->width, ir_frame->height, ir_frame->width, ir_frame->height,
+                QuadPosition::TOP_RIGHT);
+        }
+        if (frame_360 != nullptr) {
+            _render_bridge->draw_nv12_frame_in_quad_view(
+                frame_360->data, frame_360->width, frame_360->height, frame_360->stride,
+                frame_360->height, QuadPosition::BOTTOM_LEFT);
+        }
+        if (usb_frame != nullptr) {
+            _render_bridge->draw_nv12_frame_in_quad_view(
+                usb_frame->data, usb_frame->width, usb_frame->height, usb_frame->stride,
+                usb_frame->slice_height, QuadPosition::BOTTOM_RIGHT);
         }
     } else if (_preview_type == PreviewMode::RGB_IR_SUPERIMPOSE) {
         if (rgb_frame != nullptr) {
