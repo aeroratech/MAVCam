@@ -37,6 +37,8 @@ bool Cam360Preview::start(camera360::CaptureCallback callback) {
         return false;
     }
 
+    _camera->set_log_path("/data/camera/360_cam.log");
+
     if (!_camera->open() ||
         !_camera->start_capture(camera360::VideoMode::Mode2K, std::move(callback))) {
         base::LogError() << "Cannot start 360 preview: " << _camera->last_error();

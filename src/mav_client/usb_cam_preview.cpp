@@ -28,8 +28,15 @@ bool USBCamPreview::start(const usb_camera::USBCamera::CaptureCallback &callback
         return false;
     }
     _camera = create();
-    if (!_camera || !_camera->open(usb_camera::Options{}) ||
-        !_camera->start_capture(callback, context)) {
+    if (!_camera) {
+        base::LogError() << "Cannot create USB camera instance";
+        stop();
+        return false;
+    }
+
+    _camera->set_log_path("/data/camera/usb_cam.log");
+
+    if (!_camera->open(usb_camera::Options{}) || !_camera->start_capture(callback, context)) {
         base::LogError() << "Cannot start USB camera preview";
         stop();
         return false;
