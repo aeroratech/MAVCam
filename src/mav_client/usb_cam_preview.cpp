@@ -2,6 +2,9 @@
 
 #include <dlfcn.h>
 
+#include <chrono>
+#include <thread>
+
 #include "base/log.h"
 
 namespace mavcam {
@@ -36,7 +39,17 @@ bool USBCamPreview::start(const usb_camera::USBCamera::CaptureCallback &callback
 
     _camera->set_log_path("/data/camera/usb_cam.log");
 
-    if (!_camera->open(usb_camera::Options{}) || !_camera->start_capture(callback, context)) {
+    // The UVC node can still be re-enumerating when the 360 camera enters LIVE mode.
+    constexpr int max_retries = 10;
+    for (int retry = 0; !_camera->open(usb_camera::Options{}); ++retry) {
+        if (retry == max_retries) {
+            base::LogError() << "USB camera unavailable after " << max_retries << " retries";
+            stop();
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    if (!_camera->start_capture(callback, context)) {
         base::LogError() << "Cannot start USB camera preview";
         stop();
         return false;

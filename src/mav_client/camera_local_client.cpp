@@ -772,7 +772,7 @@ mavsdk::CameraServer::Result CameraLocalClient::set_setting(mavsdk::Camera::Sett
         const auto mode = setting.setting_id == kCameraDisplayModeName
                               ? parse_preview_mode(setting.option.option_id)
                               : std::nullopt;
-        if (!mode || *mode == PreviewMode::RGB_USB_SBS || *mode == PreviewMode::QUAD_VIEW ||
+        if (!mode || *mode == PreviewMode::RGB_USB_SBS ||
             (!uses_360_preview(*mode) && !uses_usb_preview(*mode))) {
             return mavsdk::CameraServer::Result::NoSystem;
         }
@@ -1361,7 +1361,7 @@ std::string CameraLocalClient::init_camera_display_mode() {
     if (!stored.empty() && set_camera_display_mode(stored)) {
         return stored;
     }
-    // Keep the saved preference if the 360 camera is temporarily unavailable.
+    // Keep the saved preference if a required camera is temporarily unavailable.
     if (stored.empty()) {
         _camera_param.set_value(kCameraDisplayModeName, "0");
     }
@@ -1388,14 +1388,24 @@ bool CameraLocalClient::set_camera_display_mode(std::string mode) {
 
     // start_capture may deliver a frame inline and stop_capture waits for callbacks.
     // Neither operation can hold the lock used by capture_callback.
+    // Quad view draws each source independently. Missing sources leave black cells.
+    const bool quad_view = next == PreviewMode::QUAD_VIEW;
     bool started = true;
     if (uses_360_preview(next)) {
-        started = _preview_360.start([this](const camera360::Frame360 &frame) noexcept {
+        const bool ready = _preview_360.start([this](const camera360::Frame360 &frame) noexcept {
             capture_callback(nullptr, nullptr, &frame);
         });
+        if (!ready && quad_view) {
+            base::LogWarn() << "Quad view continuing without 360 camera";
+        }
+        started = ready || quad_view;
     }
     if (started && uses_usb_preview(next)) {
-        started = _usb_preview.start(USBCaptureCallback, this);
+        const bool ready = _usb_preview.start(USBCaptureCallback, this);
+        if (!ready && quad_view) {
+            base::LogWarn() << "Quad view continuing without USB camera";
+        }
+        started = ready || quad_view;
     }
     if (!started) {
         std::lock_guard<std::mutex> lock(_preview_mutex);
@@ -1788,10 +1798,10 @@ bool CameraLocalClient::init_ir_camera() {
 
     if (!_ir_camera->open(options)) {
         base::LogError() << "open ir camera failed";
-        dlclose(_ir_camera_handle);
-        _ir_camera_handle = NULL;
         delete _ir_camera;
         _ir_camera = nullptr;
+        dlclose(_ir_camera_handle);
+        _ir_camera_handle = NULL;
         return false;
     }
 
@@ -1799,7 +1809,11 @@ bool CameraLocalClient::init_ir_camera() {
         set_video_format(_settings[kVideoFormat]);
     }
 
-    _ir_camera->start_capture(IRCaptureCallback, this);
+    if (!_ir_camera->start_capture(IRCaptureCallback, this)) {
+        base::LogWarn() << "Cannot start infrared preview";
+        free_ir_camera();
+        return false;
+    }
 
     base::LogDebug() << "Load ir camera success";
     return true;
