@@ -4,15 +4,16 @@
 #include <csignal>
 #include <cstdio>
 #include <ctime>
-#include <filesystem>
-#include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <mutex>
 #include <regex>
+#include <sstream>
 #include <string>
 
 #include "base/file_operation.h"
 #include "base/log.h"
+#include "base/log_file.h"
 #include "mav_client.h"
 #include "version.h"
 
@@ -227,29 +228,13 @@ void usage(const char *bin_name) {
 }
 
 static void init_log() {
-    namespace fs = std::filesystem;
     if (default_log_path.empty()) {
         return;
     }
     constexpr size_t kMaxLogFileSize = 5 * 1024 * 1024;  // max log file size is 5MB
     std::string full_path = default_log_path + "mav_client.log";
-    // If file exists and is larger than kMaxLogFileSize, truncate it
-    auto file_status = fs::status(full_path);
-    if (fs::exists(file_status)) {
-        std::error_code ec;
-        auto sz = fs::file_size(full_path, ec);
-
-        if (!ec && sz > kMaxLogFileSize) {
-            std::ofstream ofs(full_path,
-                              std::ofstream::out | std::ofstream::trunc | std::ofstream::binary);
-            ofs.close();
-        }
-    }
-
-    // Always open in append mode
-    auto log_stream = std::make_shared<std::fstream>(
-        full_path, std::fstream::out | std::fstream::app | std::fstream::binary);
-    if (!log_stream->is_open()) {
+    auto log_stream = base::open_log_file(full_path, kMaxLogFileSize);
+    if (!log_stream) {
         base::LogError() << "Failed to open log file: " + full_path;
         return;
     }
@@ -284,10 +269,7 @@ static void init_log() {
                 break;
         }
         ss << " " << message << "\n";
-        if (log_stream->good()) {
-            log_stream->write(ss.str().c_str(), ss.str().size());
-            log_stream->flush();
-        }
+        base::write_log_file(log_stream, ss.str());
         return false;
     });
 
@@ -322,10 +304,7 @@ static void init_log() {
                 break;
         }
         ss << " " << message << "\n";
-        if (log_stream->good()) {
-            log_stream->write(ss.str().c_str(), ss.str().size());
-            log_stream->flush();
-        }
+        base::write_log_file(log_stream, ss.str());
         return false;
     });
 }
